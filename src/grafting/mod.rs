@@ -63,6 +63,8 @@ pub use bounded_key_switch::{
     BoundedRnsKeygenConfig, BoundedRnsMultiplicationKey,
 };
 pub mod bounded_key_switch;
+pub use key_parts::{EvaluationKeyParts, EvaluationKeyPartsError};
+pub mod key_parts;
 pub use key_switch::{relinearize_scheduled, GadgetDigitSchedule};
 pub mod key_switch;
 pub use gadget::{GadgetBlock, GadgetLayout};

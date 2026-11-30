@@ -1,8 +1,9 @@
 use rand::{CryptoRng, RngCore};
 
+use crate::grafting::key_parts::validate_parts;
 use crate::grafting::{
-    encrypt_rns_raw_with_distribution_ntt_rng, BoundedGadgetLayout, RnsQuadraticCiphertext,
-    RnsRlweCiphertext,
+    encrypt_rns_raw_with_distribution_ntt_rng, BoundedGadgetLayout, EvaluationKeyParts,
+    EvaluationKeyPartsError, RnsQuadraticCiphertext, RnsRlweCiphertext,
 };
 use crate::ring::{Polynomial, RnsNttPlan, RnsPolynomial};
 use crate::rlwe::{ErrorDistribution, RlweCiphertext, SecretKey};
@@ -115,6 +116,67 @@ impl BoundedRnsMultiplicationKey {
 
     pub fn entry(&self, index: usize) -> &RnsRlweCiphertext {
         &self.entries[index]
+    }
+
+    /// Exports coefficient-domain residues accepted by [`Self::try_from_parts`].
+    ///
+    /// Exporting is safe only for keys generated with nonzero noise. A key
+    /// generated with `ErrorDistribution::BoundedUniform { bound: 0 }`
+    /// reveals the secret.
+    pub fn to_parts(&self) -> EvaluationKeyParts {
+        self.entries
+            .iter()
+            .map(|entry| {
+                entry
+                    .limbs()
+                    .iter()
+                    .map(|limb| {
+                        (
+                            limb.b().coefficients().to_vec(),
+                            limb.a().coefficients().to_vec(),
+                        )
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Rebuilds a key from untrusted residues exported by [`Self::to_parts`].
+    ///
+    /// `layout` and `plan` must come from the receiver's own parameters.
+    /// See [`crate::grafting::key_parts`] for the validation guarantees.
+    pub fn try_from_parts(
+        layout: BoundedGadgetLayout,
+        plan: &RnsNttPlan,
+        parts: EvaluationKeyParts,
+    ) -> Result<Self, EvaluationKeyPartsError> {
+        let moduli = layout.full_basis().moduli();
+
+        if plan.moduli() != moduli {
+            return Err(EvaluationKeyPartsError::PlanMismatch);
+        }
+
+        validate_parts(&parts, layout.digit_count(), moduli, plan.degree())?;
+
+        let entries = parts
+            .into_iter()
+            .map(|limbs| {
+                RnsRlweCiphertext::from_limbs(
+                    limbs
+                        .into_iter()
+                        .zip(moduli)
+                        .map(|((b, a), &modulus)| {
+                            RlweCiphertext::new(
+                                Polynomial::new(modulus, b),
+                                Polynomial::new(modulus, a),
+                            )
+                        })
+                        .collect(),
+                )
+            })
+            .collect();
+
+        Ok(Self { layout, entries })
     }
 }
 
