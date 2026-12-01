@@ -203,6 +203,57 @@ impl<'a> RnsCkksEvaluator<'a> {
     }
 
     /// Gaussian-noisy bounded CKKS rotation.
+
+    /// Right rotation using a Gaussian-noisy bounded key.
+    pub fn rotate_right_bounded_with_ntt(
+        &self,
+        ciphertext: &RnsCkksCiphertext,
+        steps: usize,
+        plan: &RnsNttPlan,
+    ) -> RnsCkksCiphertext {
+        let exponent = super::rotation_exponent_right(ciphertext.rlwe().degree(), steps);
+        self.apply_bounded_galois_with_ntt(ciphertext, exponent, plan)
+    }
+
+    /// Complex conjugation using a Gaussian-noisy bounded key.
+    pub fn conjugate_bounded_with_ntt(
+        &self,
+        ciphertext: &RnsCkksCiphertext,
+        plan: &RnsNttPlan,
+    ) -> RnsCkksCiphertext {
+        let exponent = super::conjugation_exponent(ciphertext.rlwe().degree());
+        self.apply_bounded_galois_with_ntt(ciphertext, exponent, plan)
+    }
+
+    /// Shared level-aware Gaussian automorphism dispatch.
+    fn apply_bounded_galois_with_ntt(
+        &self,
+        ciphertext: &RnsCkksCiphertext,
+        exponent: usize,
+        plan: &RnsNttPlan,
+    ) -> RnsCkksCiphertext {
+        ciphertext.assert_matches_chain(self.chain);
+
+        assert_eq!(
+            plan.moduli(),
+            ciphertext.basis().moduli(),
+            "Gaussian automorphism NTT basis mismatch"
+        );
+
+        assert_eq!(
+            plan.degree(),
+            ciphertext.rlwe().degree(),
+            "Gaussian automorphism NTT degree mismatch"
+        );
+
+        let key = self.keys.bounded_galois_for(ciphertext.state(), exponent);
+
+        let result =
+            super::apply_bounded_rns_galois_automorphism_with_ntt(ciphertext.rlwe(), key, plan);
+
+        RnsCkksCiphertext::new(result, ciphertext.state().clone(), self.chain)
+    }
+
     pub fn rotate_left_bounded_with_ntt(
         &self,
         ciphertext: &RnsCkksCiphertext,
