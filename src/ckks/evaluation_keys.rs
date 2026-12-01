@@ -262,14 +262,8 @@ pub fn rotate_left_with_evaluation_keys(
 
     let exponent = crate::ckks::rotation_exponent_left(ciphertext.rlwe().degree(), steps);
 
-    // Prefer registered Gaussian-noisy evaluation keys.
-    if let Some(result) = apply_registered_gaussian_galois(ciphertext, exponent, keys, chain) {
-        return result;
-    }
-
-    let galois_key = keys.galois_for(ciphertext.state(), exponent);
-
-    crate::ckks::rotate_left_rns_ckks(ciphertext, steps, galois_key, chain)
+    apply_registered_gaussian_galois(ciphertext, exponent, keys, chain)
+        .expect("Gaussian Galois key required; legacy fallback prohibited")
 }
 
 /// Rotates logical CKKS slots right using the Galois key selected
@@ -285,14 +279,8 @@ pub fn rotate_right_with_evaluation_keys(
 
     let exponent = crate::ckks::rotation_exponent_right(ciphertext.rlwe().degree(), steps);
 
-    // Prefer registered Gaussian-noisy evaluation keys.
-    if let Some(result) = apply_registered_gaussian_galois(ciphertext, exponent, keys, chain) {
-        return result;
-    }
-
-    let galois_key = keys.galois_for(ciphertext.state(), exponent);
-
-    crate::ckks::rotate_right_rns_ckks(ciphertext, steps, galois_key, chain)
+    apply_registered_gaussian_galois(ciphertext, exponent, keys, chain)
+        .expect("Gaussian Galois key required; legacy fallback prohibited")
 }
 
 /// Applies logical CKKS complex conjugation using the Galois key
@@ -306,14 +294,8 @@ pub fn conjugate_with_evaluation_keys(
 
     let exponent = crate::ckks::conjugation_exponent(ciphertext.rlwe().degree());
 
-    // Prefer registered Gaussian-noisy evaluation keys.
-    if let Some(result) = apply_registered_gaussian_galois(ciphertext, exponent, keys, chain) {
-        return result;
-    }
-
-    let galois_key = keys.galois_for(ciphertext.state(), exponent);
-
-    crate::ckks::conjugate_rns_ckks(ciphertext, galois_key, chain)
+    apply_registered_gaussian_galois(ciphertext, exponent, keys, chain)
+        .expect("Gaussian Galois key required; legacy fallback prohibited")
 }
 
 /// Multiplication/relinearization backend registered for one CKKS level.
@@ -733,6 +715,35 @@ mod tests {
         RnsGaloisKey::generate_with_rng(secret.len(), 2, 0, secret, exponent, layout, &mut rng)
     }
 
+    fn gaussian_galois_key(
+        chain: &ModulusChain,
+        level: usize,
+        secret: &[i8],
+        exponent: usize,
+        seed: u64,
+    ) -> crate::ckks::BoundedRnsGaloisKey {
+        use crate::grafting::{BoundedGadgetLayout, BoundedRnsKeygenConfig};
+        use crate::ring::RnsNttPlan;
+        use crate::rlwe::ErrorDistribution;
+
+        let basis = chain.level(level).clone();
+        let plan = RnsNttPlan::new(basis.moduli().to_vec(), secret.len());
+
+        let mut rng = ChaCha20Rng::seed_from_u64(seed);
+
+        crate::ckks::BoundedRnsGaloisKey::generate_with_distribution_ntt_rng(
+            BoundedRnsKeygenConfig {
+                plaintext_modulus: 2,
+                layout: BoundedGadgetLayout::new(basis, 8),
+                plan: &plan,
+            },
+            secret,
+            exponent,
+            ErrorDistribution::DiscreteGaussian { sigma: 3.19 },
+            &mut rng,
+        )
+    }
+
     #[test]
     fn automatic_left_rotation_selects_key_by_level_and_exponent() {
         let chain = chain();
@@ -747,7 +758,7 @@ mod tests {
 
         let mut level0 = RnsCkksLevelKeys::new(0, chain.level(0).clone());
 
-        level0.insert_galois_key(galois_key(&chain, 0, &secret, exponent, 0xCA00));
+        level0.insert_bounded_galois_key(gaussian_galois_key(&chain, 0, &secret, exponent, 0xCA00));
 
         let mut keys = RnsCkksEvaluationKeys::new();
 
@@ -776,7 +787,7 @@ mod tests {
 
         let mut level1 = RnsCkksLevelKeys::new(1, chain.level(1).clone());
 
-        level1.insert_galois_key(galois_key(&chain, 1, &secret, exponent, 0xCA01));
+        level1.insert_bounded_galois_key(gaussian_galois_key(&chain, 1, &secret, exponent, 0xCA01));
 
         let mut keys = RnsCkksEvaluationKeys::new();
 
@@ -801,7 +812,7 @@ mod tests {
 
         let mut level0 = RnsCkksLevelKeys::new(0, chain.level(0).clone());
 
-        level0.insert_galois_key(galois_key(&chain, 0, &secret, exponent, 0xCA02));
+        level0.insert_bounded_galois_key(gaussian_galois_key(&chain, 0, &secret, exponent, 0xCA02));
 
         let mut keys = RnsCkksEvaluationKeys::new();
 
@@ -815,7 +826,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "Galois key is missing for requested exponent at active CKKS level")]
+    #[should_panic(expected = "Gaussian Galois key required; legacy fallback prohibited")]
     fn automatic_rotation_rejects_missing_exponent_key() {
         let chain = chain();
 
@@ -1052,7 +1063,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "Galois key is missing for requested exponent at active CKKS level")]
+    #[should_panic(expected = "Gaussian Galois key required; legacy fallback prohibited")]
     fn automatic_rotation_rejects_unregistered_exponent() {
         let chain = chain();
         let secret = secret();
@@ -1063,7 +1074,8 @@ mod tests {
 
         let mut level = RnsCkksLevelKeys::new(0, chain.level(0).clone());
 
-        level.insert_galois_key(galois_key(&chain, 0, &secret, registered, 0xD050));
+        level
+            .insert_bounded_galois_key(gaussian_galois_key(&chain, 0, &secret, registered, 0xD050));
 
         let mut keys = RnsCkksEvaluationKeys::new();
 

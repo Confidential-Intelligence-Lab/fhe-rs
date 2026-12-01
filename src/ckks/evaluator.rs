@@ -302,8 +302,8 @@ mod tests {
     use rand_chacha::ChaCha20Rng;
 
     use crate::ckks::{
-        conjugation_exponent, rotation_exponent_left, rotation_exponent_right, CkksChainState,
-        RnsCkksEvaluationKeys, RnsCkksLevelKeys, RnsGaloisKey,
+        conjugation_exponent, rotation_exponent_left, rotation_exponent_right, BoundedRnsGaloisKey,
+        CkksChainState, RnsCkksEvaluationKeys, RnsCkksLevelKeys,
     };
     use crate::grafting::{RnsGadgetLayout, RnsMultiplicationKey, RnsRlweCiphertext};
     use crate::ring::{Modulus, ModulusBasis, ModulusChain, Polynomial};
@@ -361,6 +361,9 @@ mod tests {
         secret: &[i8],
         seed: u64,
     ) -> RnsCkksLevelKeys {
+        use crate::grafting::{BoundedGadgetLayout, BoundedRnsKeygenConfig};
+        use crate::rlwe::ErrorDistribution;
+
         let basis = chain.level(level).clone();
 
         let mut keys = RnsCkksLevelKeys::new(level, basis.clone());
@@ -393,17 +396,21 @@ mod tests {
              */
             let mut rng = ChaCha20Rng::seed_from_u64(seed ^ 0x2000 ^ index as u64);
 
-            let key = RnsGaloisKey::generate_with_rng(
-                secret.len(),
-                2,
-                0,
+            let plan = RnsNttPlan::new(basis.moduli().to_vec(), secret.len());
+
+            let key = BoundedRnsGaloisKey::generate_with_distribution_ntt_rng(
+                BoundedRnsKeygenConfig {
+                    plaintext_modulus: 2,
+                    layout: BoundedGadgetLayout::new(basis.clone(), 8),
+                    plan: &plan,
+                },
                 secret,
                 exponent,
-                RnsGadgetLayout::new(basis.clone(), block_sizes(basis.len())),
+                ErrorDistribution::DiscreteGaussian { sigma: 3.19 },
                 &mut rng,
             );
 
-            keys.insert_galois_key(key);
+            keys.insert_bounded_galois_key(key);
         }
 
         keys
