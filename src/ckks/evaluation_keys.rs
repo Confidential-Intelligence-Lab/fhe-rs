@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use crate::grafting::RnsMultiplicationKey;
 use crate::ring::ModulusBasis;
 
-use super::{CkksChainState, RnsGaloisKey};
+use super::{BoundedRnsGaloisKey, CkksChainState, RnsGaloisKey};
 
 /// Evaluation keys associated with one CKKS modulus-chain level.
 ///
@@ -15,6 +15,7 @@ pub struct RnsCkksLevelKeys {
     basis: ModulusBasis,
     multiplication_key: Option<RnsMultiplicationKey>,
     galois_keys: BTreeMap<usize, RnsGaloisKey>,
+    bounded_galois_keys: BTreeMap<usize, BoundedRnsGaloisKey>,
 }
 
 impl RnsCkksLevelKeys {
@@ -24,6 +25,7 @@ impl RnsCkksLevelKeys {
             basis,
             multiplication_key: None,
             galois_keys: BTreeMap::new(),
+            bounded_galois_keys: BTreeMap::new(),
         }
     }
 
@@ -69,6 +71,33 @@ impl RnsCkksLevelKeys {
             previous.is_none(),
             "RNS Galois key exponent already exists at this level"
         );
+    }
+
+    /// Registers an RNS-consistent Gaussian Galois key.
+    pub fn insert_bounded_galois_key(&mut self, key: BoundedRnsGaloisKey) {
+        assert_eq!(
+            key.layout().full_basis(),
+            &self.basis,
+            "Gaussian Galois key basis mismatch"
+        );
+
+        let exponent = key.exponent();
+
+        assert!(
+            !self.galois_keys.contains_key(&exponent),
+            "legacy Galois key already registered"
+        );
+
+        assert!(
+            !self.bounded_galois_keys.contains_key(&exponent),
+            "duplicate Gaussian Galois key"
+        );
+
+        self.bounded_galois_keys.insert(exponent, key);
+    }
+
+    pub fn bounded_galois_key(&self, exponent: usize) -> Option<&BoundedRnsGaloisKey> {
+        self.bounded_galois_keys.get(&exponent)
     }
 
     pub fn assert_matches_state(&self, state: &CkksChainState) {
@@ -135,6 +164,16 @@ impl RnsCkksEvaluationKeys {
         self.for_state(state)
             .galois_key(exponent)
             .expect("Galois key is missing for requested exponent at active CKKS level")
+    }
+
+    pub fn bounded_galois_for(
+        &self,
+        state: &CkksChainState,
+        exponent: usize,
+    ) -> &BoundedRnsGaloisKey {
+        self.for_state(state)
+            .bounded_galois_key(exponent)
+            .expect("Gaussian Galois key missing for active level")
     }
 
     pub fn level_count(&self) -> usize {

@@ -1219,6 +1219,39 @@ mod tests {
         assert_eq!(ckks_left.level(), ckks_input.level());
         assert_eq!(ckks_left.scale(), ckks_input.scale());
 
+        // Validate level-indexed Gaussian evaluator integration.
+        // Reuse the same nonzero-noise evaluation key and
+        // encrypted input as the existing rotation regression.
+        let mut level_keys = crate::ckks::RnsCkksLevelKeys::new(0, chain.top().clone());
+
+        level_keys.insert_bounded_galois_key(key.clone());
+
+        let mut evaluation_keys = crate::ckks::RnsCkksEvaluationKeys::new();
+
+        evaluation_keys.insert_level(level_keys);
+
+        let evaluator = crate::ckks::RnsCkksEvaluator::new(&chain, &evaluation_keys);
+
+        let evaluated = evaluator.rotate_left_bounded_with_ntt(&ckks_input, steps, &plan);
+
+        assert_eq!(
+            evaluated.rlwe(),
+            &reference,
+            "Gaussian evaluator must match raw RNS reference exactly"
+        );
+
+        assert_eq!(evaluated.level(), ckks_input.level());
+        assert_eq!(evaluated.scale(), ckks_input.scale());
+
+        assert_eq!(
+            evaluation_keys
+                .bounded_galois_for(ckks_input.state(), exponent,)
+                .exponent(),
+            exponent,
+        );
+
+        println!("GAUSSIAN_EVALUATOR_ROTATION_STATUS=PASS");
+
         println!("R23_2B_LEFT_WRAPPER=PASS");
 
         let right_exponent = crate::ckks::rotation_exponent_right(degree, steps);

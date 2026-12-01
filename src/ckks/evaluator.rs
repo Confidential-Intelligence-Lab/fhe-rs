@@ -202,6 +202,34 @@ impl<'a> RnsCkksEvaluator<'a> {
         )
     }
 
+    /// Gaussian-noisy bounded CKKS rotation.
+    pub fn rotate_left_bounded_with_ntt(
+        &self,
+        ciphertext: &RnsCkksCiphertext,
+        steps: usize,
+        plan: &RnsNttPlan,
+    ) -> RnsCkksCiphertext {
+        ciphertext.assert_matches_chain(self.chain);
+
+        assert_eq!(
+            plan.moduli(),
+            ciphertext.basis().moduli(),
+            "rotation NTT basis mismatch"
+        );
+
+        assert_eq!(
+            plan.degree(),
+            ciphertext.rlwe().degree(),
+            "rotation NTT degree mismatch"
+        );
+
+        let exponent = super::rotation_exponent_left(ciphertext.rlwe().degree(), steps);
+
+        let key = self.keys.bounded_galois_for(ciphertext.state(), exponent);
+
+        super::rotate_left_bounded_rns_ckks_with_ntt(ciphertext, steps, key, self.chain, plan)
+    }
+
     pub fn rotate_left(&self, ciphertext: &RnsCkksCiphertext, steps: usize) -> RnsCkksCiphertext {
         rotate_left_with_evaluation_keys(ciphertext, steps, self.keys, self.chain)
     }
