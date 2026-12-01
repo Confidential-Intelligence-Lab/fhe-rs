@@ -1250,6 +1250,16 @@ mod tests {
             exponent,
         );
 
+        let default_left = evaluator.rotate_left(&ckks_input, steps);
+
+        assert_eq!(
+            default_left.rlwe(),
+            &reference,
+            "default evaluator left rotation must use Gaussian key"
+        );
+
+        println!("GAUSSIAN_DEFAULT_LEFT_STATUS=PASS");
+
         println!("GAUSSIAN_EVALUATOR_ROTATION_STATUS=PASS");
 
         println!("R23_2B_LEFT_WRAPPER=PASS");
@@ -1316,6 +1326,16 @@ mod tests {
         assert_eq!(right_evaluated.level(), ckks_input.level(),);
         assert_eq!(right_evaluated.scale(), ckks_input.scale(),);
 
+        let default_right = right_evaluator.rotate_right(&ckks_input, steps);
+
+        assert_eq!(
+            default_right.rlwe(),
+            &right_reference,
+            "default evaluator right rotation must use Gaussian key"
+        );
+
+        println!("GAUSSIAN_DEFAULT_RIGHT_STATUS=PASS");
+
         println!("GAUSSIAN_EVALUATOR_RIGHT_STATUS=PASS");
 
         // Conjugation through the same Gaussian evaluator backend.
@@ -1359,6 +1379,16 @@ mod tests {
 
         assert_eq!(conjugated.level(), ckks_input.level());
         assert_eq!(conjugated.scale(), ckks_input.scale());
+
+        let default_conjugated = conjugation_evaluator.conjugate(&ckks_input);
+
+        assert_eq!(
+            default_conjugated.rlwe(),
+            &conjugation_reference,
+            "default evaluator conjugation must use Gaussian key"
+        );
+
+        println!("GAUSSIAN_DEFAULT_CONJUGATION_STATUS=PASS");
 
         println!("GAUSSIAN_EVALUATOR_CONJUGATION_STATUS=PASS");
 

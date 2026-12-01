@@ -220,6 +220,35 @@ pub fn multiply_with_evaluation_keys(
     crate::ckks::multiply_relinearize_rescale_rns_ckks(lhs, rhs, multiplication_key, chain)
 }
 
+/// Evaluate a registered Gaussian bounded Galois automorphism.
+///
+/// This uses the existing RNS-consistent bounded backend and
+/// preserves the ciphertext's active CKKS level and scale.
+fn apply_registered_gaussian_galois(
+    ciphertext: &crate::ckks::RnsCkksCiphertext,
+    exponent: usize,
+    keys: &RnsCkksEvaluationKeys,
+    chain: &crate::ring::ModulusChain,
+) -> Option<crate::ckks::RnsCkksCiphertext> {
+    let key = keys
+        .for_state(ciphertext.state())
+        .bounded_galois_key(exponent)?;
+
+    let plan = crate::ring::RnsNttPlan::new(
+        ciphertext.basis().moduli().to_vec(),
+        ciphertext.rlwe().degree(),
+    );
+
+    let result =
+        crate::ckks::apply_bounded_rns_galois_automorphism_with_ntt(ciphertext.rlwe(), key, &plan);
+
+    Some(crate::ckks::RnsCkksCiphertext::new(
+        result,
+        ciphertext.state().clone(),
+        chain,
+    ))
+}
+
 /// Rotates logical CKKS slots left using the Galois key selected
 /// automatically from the ciphertext's active level and requested
 /// rotation exponent.
@@ -232,6 +261,11 @@ pub fn rotate_left_with_evaluation_keys(
     ciphertext.assert_matches_chain(chain);
 
     let exponent = crate::ckks::rotation_exponent_left(ciphertext.rlwe().degree(), steps);
+
+    // Prefer registered Gaussian-noisy evaluation keys.
+    if let Some(result) = apply_registered_gaussian_galois(ciphertext, exponent, keys, chain) {
+        return result;
+    }
 
     let galois_key = keys.galois_for(ciphertext.state(), exponent);
 
@@ -251,6 +285,11 @@ pub fn rotate_right_with_evaluation_keys(
 
     let exponent = crate::ckks::rotation_exponent_right(ciphertext.rlwe().degree(), steps);
 
+    // Prefer registered Gaussian-noisy evaluation keys.
+    if let Some(result) = apply_registered_gaussian_galois(ciphertext, exponent, keys, chain) {
+        return result;
+    }
+
     let galois_key = keys.galois_for(ciphertext.state(), exponent);
 
     crate::ckks::rotate_right_rns_ckks(ciphertext, steps, galois_key, chain)
@@ -266,6 +305,11 @@ pub fn conjugate_with_evaluation_keys(
     ciphertext.assert_matches_chain(chain);
 
     let exponent = crate::ckks::conjugation_exponent(ciphertext.rlwe().degree());
+
+    // Prefer registered Gaussian-noisy evaluation keys.
+    if let Some(result) = apply_registered_gaussian_galois(ciphertext, exponent, keys, chain) {
+        return result;
+    }
 
     let galois_key = keys.galois_for(ciphertext.state(), exponent);
 
