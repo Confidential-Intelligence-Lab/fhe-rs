@@ -4567,18 +4567,10 @@ pub fn execute_packed_fft2_dif_stage_cp(
         chain,
         plan,
         &|ciphertext, steps, left| {
-            let exponent = if left {
-                crate::ckks::rotation_exponent_left(ciphertext.rlwe().degree(), steps)
-            } else {
-                crate::ckks::rotation_exponent_right(ciphertext.rlwe().degree(), steps)
-            };
-
-            let key = evaluator.keys().galois_for(ciphertext.state(), exponent);
-
             if left {
-                crate::ckks::rotate_left_rns_ckks_with_ntt(ciphertext, steps, key, chain, plan)
+                evaluator.rotate_left_bounded_with_ntt(ciphertext, steps, plan)
             } else {
-                crate::ckks::rotate_right_rns_ckks_with_ntt(ciphertext, steps, key, chain, plan)
+                evaluator.rotate_right_bounded_with_ntt(ciphertext, steps, plan)
             }
         },
     )
@@ -4724,22 +4716,15 @@ pub fn execute_packed_fft2_dif_cp(
         embedding,
         chain,
         &|ciphertext, steps, left| {
-            let exponent = if left {
-                crate::ckks::rotation_exponent_left(ciphertext.rlwe().degree(), steps)
-            } else {
-                crate::ckks::rotation_exponent_right(ciphertext.rlwe().degree(), steps)
-            };
-
-            let key = evaluator.keys().galois_for(ciphertext.state(), exponent);
             let plan = RnsNttPlan::new(
                 ciphertext.basis().moduli().to_vec(),
                 ciphertext.rlwe().degree(),
             );
 
             if left {
-                crate::ckks::rotate_left_rns_ckks_with_ntt(ciphertext, steps, key, chain, &plan)
+                evaluator.rotate_left_bounded_with_ntt(ciphertext, steps, &plan)
             } else {
-                crate::ckks::rotate_right_rns_ckks_with_ntt(ciphertext, steps, key, chain, &plan)
+                evaluator.rotate_right_bounded_with_ntt(ciphertext, steps, &plan)
             }
         },
     )
