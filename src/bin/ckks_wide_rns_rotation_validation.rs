@@ -1,10 +1,11 @@
 use ccmm_rs::application_support::ckks::encode_rns;
 use ccmm_rs::ckks::{
-    research_profile_8192, rotation_exponent_left, CkksCanonicalEmbedding, CkksChainState,
-    RnsCkksCiphertext, RnsCkksEvaluationKeys, RnsCkksEvaluator, RnsCkksLevelKeys, RnsGaloisKey,
+    research_profile_8192, rotation_exponent_left, BoundedRnsGaloisKey, CkksCanonicalEmbedding,
+    CkksChainState, RnsCkksCiphertext, RnsCkksEvaluationKeys, RnsCkksEvaluator, RnsCkksLevelKeys,
 };
 use ccmm_rs::grafting::{
-    decrypt_rns_raw_with_ntt, encrypt_rns_raw_with_distribution_ntt_rng, RnsGadgetLayout,
+    decrypt_rns_raw_with_ntt, encrypt_rns_raw_with_distribution_ntt_rng, BoundedGadgetLayout,
+    BoundedRnsKeygenConfig,
 };
 use ccmm_rs::ring::{
     centered_representative_big, composite_modulus_big, reconstruct_coefficients_big, RnsNttPlan,
@@ -19,10 +20,6 @@ const SIGMA: f64 = 3.2;
 const ROTATION: usize = 1;
 const ACTIVE_SLOTS: usize = 8;
 const TOLERANCE: f64 = 1.0e-4;
-
-fn block_sizes(limb_count: usize) -> Vec<usize> {
-    vec![1; limb_count]
-}
 
 fn decode_slots(
     ciphertext: &RnsCkksCiphertext,
@@ -101,18 +98,20 @@ fn main() {
 
     let mut key_rng = ChaCha20Rng::seed_from_u64(0x5749_4445_524e_5303);
 
-    let galois_key = RnsGaloisKey::generate_with_rng(
-        degree,
-        2,
-        0,
+    let galois_key = BoundedRnsGaloisKey::generate_with_distribution_ntt_rng(
+        BoundedRnsKeygenConfig {
+            plaintext_modulus: 2,
+            layout: BoundedGadgetLayout::new(basis.clone(), 1),
+            plan: &plan,
+        },
         &secret,
         exponent,
-        RnsGadgetLayout::new(basis.clone(), block_sizes(basis.len())),
+        ErrorDistribution::DiscreteGaussian { sigma: SIGMA },
         &mut key_rng,
     );
 
     let mut level_keys = RnsCkksLevelKeys::new(0, basis.clone());
-    level_keys.insert_galois_key(galois_key);
+    level_keys.insert_bounded_galois_key(galois_key);
 
     let mut evaluation_keys = RnsCkksEvaluationKeys::new();
     evaluation_keys.insert_level(level_keys);
