@@ -1,14 +1,15 @@
 use ccmm_rs::ckks::{
-    research_profile_4096, rotation_exponent_left, rotation_exponent_right, CkksCanonicalEmbedding,
-    CkksChainState, RnsCkksCiphertext, RnsCkksEvaluationKeys, RnsCkksEvaluator, RnsCkksLevelKeys,
-    RnsGaloisKey,
+    research_profile_4096, rotation_exponent_left, rotation_exponent_right, BoundedRnsGaloisKey,
+    CkksCanonicalEmbedding, CkksChainState, RnsCkksCiphertext, RnsCkksEvaluationKeys,
+    RnsCkksEvaluator, RnsCkksLevelKeys,
 };
 use ccmm_rs::eblas::fft::{
     execute_packed_fft1_dif_stage_cp, execute_packed_fft1_dif_stage_pp, FftDirection,
     PackedFft1DifStageDiagonals,
 };
 use ccmm_rs::grafting::{
-    decrypt_rns_raw_with_ntt, encrypt_rns_raw_with_distribution_ntt_rng, RnsGadgetLayout,
+    decrypt_rns_raw_with_ntt, encrypt_rns_raw_with_distribution_ntt_rng, BoundedGadgetLayout,
+    BoundedRnsKeygenConfig,
 };
 use ccmm_rs::ring::{ModulusBasis, Polynomial, RnsNttPlan, RnsPolynomial};
 use ccmm_rs::rlwe::ErrorDistribution;
@@ -20,10 +21,6 @@ const SIGMA: f64 = 3.19;
 const TOLERANCE: f64 = 3.0e-3;
 const LOGICAL_LENGTH: usize = 8;
 const SPANS: [usize; 3] = [8, 4, 2];
-
-fn block_sizes(limb_count: usize) -> Vec<usize> {
-    vec![1; limb_count]
-}
 
 fn encode_slots_rns(
     slots: &[Complex64],
@@ -144,17 +141,19 @@ fn main() {
             let mut rng =
                 ChaCha20Rng::seed_from_u64(0x4449_465f_5354_2001 ^ ((index as u64) << 8) ^ tag);
 
-            let key = RnsGaloisKey::generate_with_rng(
-                degree,
-                2,
-                0,
+            let key = BoundedRnsGaloisKey::generate_with_distribution_ntt_rng(
+                BoundedRnsKeygenConfig {
+                    plaintext_modulus: 2,
+                    layout: BoundedGadgetLayout::new(basis.clone(), 1),
+                    plan: &plan,
+                },
                 &secret,
                 exponent,
-                RnsGadgetLayout::new(basis.clone(), block_sizes(basis.len())),
+                ErrorDistribution::DiscreteGaussian { sigma: SIGMA },
                 &mut rng,
             );
 
-            level_keys.insert_galois_key(key);
+            level_keys.insert_bounded_galois_key(key);
         }
     }
 
