@@ -202,8 +202,6 @@ impl<'a> RnsCkksEvaluator<'a> {
         )
     }
 
-    /// Gaussian-noisy bounded CKKS rotation.
-
     /// Right rotation using a Gaussian-noisy bounded key.
     pub fn rotate_right_bounded_with_ntt(
         &self,
