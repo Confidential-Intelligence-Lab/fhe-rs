@@ -104,3 +104,5 @@ pub mod image_pipeline;
 pub mod matrix;
 pub mod ring;
 pub mod rlwe;
+
+pub mod hdc;

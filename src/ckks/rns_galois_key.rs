@@ -1345,16 +1345,20 @@ mod tests {
 
         let exponent = crate::ckks::rotation_exponent_left(degree, 1);
         let mut rng = ChaCha20Rng::seed_from_u64(0x301503);
-        let rotation_key = RnsGaloisKey::generate_with_rng(
-            degree,
-            2,
-            0,
+        let rotation_basis = chain.level(1).clone();
+        let rotation_plan = crate::ring::RnsNttPlan::new(rotation_basis.moduli().to_vec(), degree);
+        let rotation_key = crate::ckks::BoundedRnsGaloisKey::generate_with_distribution_ntt_rng(
+            crate::grafting::BoundedRnsKeygenConfig {
+                plaintext_modulus: 2,
+                layout: crate::grafting::BoundedGadgetLayout::new(rotation_basis, 1),
+                plan: &rotation_plan,
+            },
             &secret,
             exponent,
-            RnsGadgetLayout::new(chain.level(1).clone(), vec![1, 1]),
+            crate::rlwe::ErrorDistribution::DiscreteGaussian { sigma: 3.19 },
             &mut rng,
         );
-        level1.insert_galois_key(rotation_key);
+        level1.insert_bounded_galois_key(rotation_key);
         keys.insert_level(level1);
 
         let evaluator = crate::ckks::RnsCkksEvaluator::new(&chain, &keys);
@@ -1390,7 +1394,11 @@ mod tests {
             product_slots[0],
         ];
 
-        assert_complex_vectors_close(&actual, &expected, 0.001);
+        // Functional small-ring CKKS regression: Gaussian key switching
+        // adds numerical error after multiplication and rescaling.
+        // This tolerance is not a cryptographic security claim.
+        const MAX_SLOT_ERROR: f64 = 3.0e-3;
+        assert_complex_vectors_close(&actual, &expected, MAX_SLOT_ERROR);
 
         println!("R30_15_NONZERO_EVALUATOR_STATUS=PASS");
         println!("R30_15_LEVEL_TRANSITION=0_TO_1");

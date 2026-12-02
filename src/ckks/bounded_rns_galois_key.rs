@@ -1219,6 +1219,49 @@ mod tests {
         assert_eq!(ckks_left.level(), ckks_input.level());
         assert_eq!(ckks_left.scale(), ckks_input.scale());
 
+        // Validate level-indexed Gaussian evaluator integration.
+        // Reuse the same nonzero-noise evaluation key and
+        // encrypted input as the existing rotation regression.
+        let mut level_keys = crate::ckks::RnsCkksLevelKeys::new(0, chain.top().clone());
+
+        level_keys.insert_bounded_galois_key(key.clone());
+
+        let mut evaluation_keys = crate::ckks::RnsCkksEvaluationKeys::new();
+
+        evaluation_keys.insert_level(level_keys);
+
+        let evaluator = crate::ckks::RnsCkksEvaluator::new(&chain, &evaluation_keys);
+
+        let evaluated = evaluator.rotate_left_bounded_with_ntt(&ckks_input, steps, &plan);
+
+        assert_eq!(
+            evaluated.rlwe(),
+            &reference,
+            "Gaussian evaluator must match raw RNS reference exactly"
+        );
+
+        assert_eq!(evaluated.level(), ckks_input.level());
+        assert_eq!(evaluated.scale(), ckks_input.scale());
+
+        assert_eq!(
+            evaluation_keys
+                .bounded_galois_for(ckks_input.state(), exponent,)
+                .exponent(),
+            exponent,
+        );
+
+        let default_left = evaluator.rotate_left(&ckks_input, steps);
+
+        assert_eq!(
+            default_left.rlwe(),
+            &reference,
+            "default evaluator left rotation must use Gaussian key"
+        );
+
+        println!("GAUSSIAN_DEFAULT_LEFT_STATUS=PASS");
+
+        println!("GAUSSIAN_EVALUATOR_ROTATION_STATUS=PASS");
+
         println!("R23_2B_LEFT_WRAPPER=PASS");
 
         let right_exponent = crate::ckks::rotation_exponent_right(degree, steps);
@@ -1259,6 +1302,95 @@ mod tests {
 
         assert_eq!(ckks_right.level(), ckks_input.level());
         assert_eq!(ckks_right.scale(), ckks_input.scale());
+
+        // Right rotation through the level-indexed evaluator.
+        let mut right_level_keys = crate::ckks::RnsCkksLevelKeys::new(0, chain.top().clone());
+
+        right_level_keys.insert_bounded_galois_key(right_key.clone());
+
+        let mut right_evaluation_keys = crate::ckks::RnsCkksEvaluationKeys::new();
+
+        right_evaluation_keys.insert_level(right_level_keys);
+
+        let right_evaluator = crate::ckks::RnsCkksEvaluator::new(&chain, &right_evaluation_keys);
+
+        let right_evaluated =
+            right_evaluator.rotate_right_bounded_with_ntt(&ckks_input, steps, &plan);
+
+        assert_eq!(
+            right_evaluated.rlwe(),
+            &right_reference,
+            "Gaussian evaluator right rotation mismatch"
+        );
+
+        assert_eq!(right_evaluated.level(), ckks_input.level(),);
+        assert_eq!(right_evaluated.scale(), ckks_input.scale(),);
+
+        let default_right = right_evaluator.rotate_right(&ckks_input, steps);
+
+        assert_eq!(
+            default_right.rlwe(),
+            &right_reference,
+            "default evaluator right rotation must use Gaussian key"
+        );
+
+        println!("GAUSSIAN_DEFAULT_RIGHT_STATUS=PASS");
+
+        println!("GAUSSIAN_EVALUATOR_RIGHT_STATUS=PASS");
+
+        // Conjugation through the same Gaussian evaluator backend.
+        let conjugation_exponent = crate::ckks::conjugation_exponent(degree);
+
+        let mut conjugation_rng = ChaCha20Rng::seed_from_u64(0x2424_E400);
+
+        let conjugation_key = BoundedRnsGaloisKey::generate_with_distribution_ntt_rng(
+            BoundedRnsKeygenConfig {
+                plaintext_modulus: 2,
+                layout: BoundedGadgetLayout::new(chain.top().clone(), 8),
+                plan: &plan,
+            },
+            &secret,
+            conjugation_exponent,
+            ErrorDistribution::DiscreteGaussian { sigma: 3.19 },
+            &mut conjugation_rng,
+        );
+
+        let conjugation_reference =
+            apply_bounded_rns_galois_automorphism_with_ntt(&ciphertext, &conjugation_key, &plan);
+
+        let mut conjugation_level_keys = crate::ckks::RnsCkksLevelKeys::new(0, chain.top().clone());
+
+        conjugation_level_keys.insert_bounded_galois_key(conjugation_key);
+
+        let mut conjugation_evaluation_keys = crate::ckks::RnsCkksEvaluationKeys::new();
+
+        conjugation_evaluation_keys.insert_level(conjugation_level_keys);
+
+        let conjugation_evaluator =
+            crate::ckks::RnsCkksEvaluator::new(&chain, &conjugation_evaluation_keys);
+
+        let conjugated = conjugation_evaluator.conjugate_bounded_with_ntt(&ckks_input, &plan);
+
+        assert_eq!(
+            conjugated.rlwe(),
+            &conjugation_reference,
+            "Gaussian evaluator conjugation mismatch"
+        );
+
+        assert_eq!(conjugated.level(), ckks_input.level());
+        assert_eq!(conjugated.scale(), ckks_input.scale());
+
+        let default_conjugated = conjugation_evaluator.conjugate(&ckks_input);
+
+        assert_eq!(
+            default_conjugated.rlwe(),
+            &conjugation_reference,
+            "default evaluator conjugation must use Gaussian key"
+        );
+
+        println!("GAUSSIAN_DEFAULT_CONJUGATION_STATUS=PASS");
+
+        println!("GAUSSIAN_EVALUATOR_CONJUGATION_STATUS=PASS");
 
         println!("R23_2B_RIGHT_WRAPPER=PASS");
 

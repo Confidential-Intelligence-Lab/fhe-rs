@@ -199,7 +199,7 @@ pub fn packed_radix5_dft_cp_prepared(
 ///
 /// For each k in 0..5, this prepares coefficients
 ///
-/// C[k][q][j] = exp(-2*pi*i*(j*k/15 + j*q/3)).
+/// `C[k][q][j] = exp(-2*pi*i*(j*k/15 + j*q/3))`.
 ///
 /// The three input ciphertexts must contain aligned slot vectors at
 /// the same CKKS level, scale, and basis.
@@ -395,7 +395,7 @@ impl PreparedDft6Cp {
 
 /// Six-point forward DFT on independently encrypted slot vectors.
 ///
-/// Output order is natural frequency order, X[0] through X[5].
+/// Output order is natural frequency order, `X[0]` through `X[5]`.
 ///
 /// Stage 1: two radix-3 transforms, consuming one CKKS level.
 /// Stage 2: three radix-2 DIT combinations, consuming one level.

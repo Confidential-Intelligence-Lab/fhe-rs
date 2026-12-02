@@ -1,9 +1,10 @@
 use ccmm_rs::ckks::{
-    research_profile_4096, rotation_exponent_left, CkksCanonicalEmbedding, CkksChainState,
-    RnsCkksCiphertext, RnsCkksEvaluationKeys, RnsCkksEvaluator, RnsCkksLevelKeys, RnsGaloisKey,
+    research_profile_4096, rotation_exponent_left, BoundedRnsGaloisKey, CkksCanonicalEmbedding,
+    CkksChainState, RnsCkksCiphertext, RnsCkksEvaluationKeys, RnsCkksEvaluator, RnsCkksLevelKeys,
 };
 use ccmm_rs::grafting::{
-    decrypt_rns_raw_with_ntt, encrypt_rns_raw_with_distribution_ntt_rng, RnsGadgetLayout,
+    decrypt_rns_raw_with_ntt, encrypt_rns_raw_with_distribution_ntt_rng, BoundedGadgetLayout,
+    BoundedRnsKeygenConfig,
 };
 use ccmm_rs::ring::{ModulusBasis, Polynomial, RnsNttPlan, RnsPolynomial};
 use ccmm_rs::rlwe::ErrorDistribution;
@@ -14,10 +15,6 @@ use rand_chacha::ChaCha20Rng;
 const SIGMA: f64 = 3.19;
 const TOLERANCE: f64 = 3.0e-3;
 const SHIFTS: [usize; 4] = [1, 2, 4, 8];
-
-fn block_sizes(limb_count: usize) -> Vec<usize> {
-    vec![1; limb_count]
-}
 
 fn encode_slots_rns(
     slots: &[Complex64],
@@ -131,17 +128,19 @@ fn main() {
         let exponent = rotation_exponent_left(degree, shift);
         let mut rng = ChaCha20Rng::seed_from_u64(0x524f_5441_5445_2001 ^ index as u64);
 
-        let key = RnsGaloisKey::generate_with_rng(
-            degree,
-            2,
-            0,
+        let key = BoundedRnsGaloisKey::generate_with_distribution_ntt_rng(
+            BoundedRnsKeygenConfig {
+                plaintext_modulus: 2,
+                layout: BoundedGadgetLayout::new(basis.clone(), 1),
+                plan: &plan,
+            },
             &secret,
             exponent,
-            RnsGadgetLayout::new(basis.clone(), block_sizes(basis.len())),
+            ErrorDistribution::DiscreteGaussian { sigma: SIGMA },
             &mut rng,
         );
 
-        level_keys.insert_galois_key(key);
+        level_keys.insert_bounded_galois_key(key);
     }
 
     let mut evaluation_keys = RnsCkksEvaluationKeys::new();

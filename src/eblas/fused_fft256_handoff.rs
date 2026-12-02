@@ -16,7 +16,7 @@ use super::prepared_radix4_fft256::Diagonals;
 ///
 /// Offsets follow the convention:
 ///
-/// output[i] += diagonal[offset][i] * input[(i + offset) % slots].
+/// `output[i] += diagonal[offset][i] * input[(i + offset) % slots]`.
 ///
 /// The coefficients are zero outside the selected destination lane.
 pub type FusedSourceDiagonals = Diagonals;

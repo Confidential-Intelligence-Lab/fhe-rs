@@ -202,6 +202,83 @@ impl<'a> RnsCkksEvaluator<'a> {
         )
     }
 
+    /// Right rotation using a Gaussian-noisy bounded key.
+    pub fn rotate_right_bounded_with_ntt(
+        &self,
+        ciphertext: &RnsCkksCiphertext,
+        steps: usize,
+        plan: &RnsNttPlan,
+    ) -> RnsCkksCiphertext {
+        let exponent = super::rotation_exponent_right(ciphertext.rlwe().degree(), steps);
+        self.apply_bounded_galois_with_ntt(ciphertext, exponent, plan)
+    }
+
+    /// Complex conjugation using a Gaussian-noisy bounded key.
+    pub fn conjugate_bounded_with_ntt(
+        &self,
+        ciphertext: &RnsCkksCiphertext,
+        plan: &RnsNttPlan,
+    ) -> RnsCkksCiphertext {
+        let exponent = super::conjugation_exponent(ciphertext.rlwe().degree());
+        self.apply_bounded_galois_with_ntt(ciphertext, exponent, plan)
+    }
+
+    /// Shared level-aware Gaussian automorphism dispatch.
+    fn apply_bounded_galois_with_ntt(
+        &self,
+        ciphertext: &RnsCkksCiphertext,
+        exponent: usize,
+        plan: &RnsNttPlan,
+    ) -> RnsCkksCiphertext {
+        ciphertext.assert_matches_chain(self.chain);
+
+        assert_eq!(
+            plan.moduli(),
+            ciphertext.basis().moduli(),
+            "Gaussian automorphism NTT basis mismatch"
+        );
+
+        assert_eq!(
+            plan.degree(),
+            ciphertext.rlwe().degree(),
+            "Gaussian automorphism NTT degree mismatch"
+        );
+
+        let key = self.keys.bounded_galois_for(ciphertext.state(), exponent);
+
+        let result =
+            super::apply_bounded_rns_galois_automorphism_with_ntt(ciphertext.rlwe(), key, plan);
+
+        RnsCkksCiphertext::new(result, ciphertext.state().clone(), self.chain)
+    }
+
+    pub fn rotate_left_bounded_with_ntt(
+        &self,
+        ciphertext: &RnsCkksCiphertext,
+        steps: usize,
+        plan: &RnsNttPlan,
+    ) -> RnsCkksCiphertext {
+        ciphertext.assert_matches_chain(self.chain);
+
+        assert_eq!(
+            plan.moduli(),
+            ciphertext.basis().moduli(),
+            "rotation NTT basis mismatch"
+        );
+
+        assert_eq!(
+            plan.degree(),
+            ciphertext.rlwe().degree(),
+            "rotation NTT degree mismatch"
+        );
+
+        let exponent = super::rotation_exponent_left(ciphertext.rlwe().degree(), steps);
+
+        let key = self.keys.bounded_galois_for(ciphertext.state(), exponent);
+
+        super::rotate_left_bounded_rns_ckks_with_ntt(ciphertext, steps, key, self.chain, plan)
+    }
+
     pub fn rotate_left(&self, ciphertext: &RnsCkksCiphertext, steps: usize) -> RnsCkksCiphertext {
         rotate_left_with_evaluation_keys(ciphertext, steps, self.keys, self.chain)
     }
@@ -223,8 +300,8 @@ mod tests {
     use rand_chacha::ChaCha20Rng;
 
     use crate::ckks::{
-        conjugation_exponent, rotation_exponent_left, rotation_exponent_right, CkksChainState,
-        RnsCkksEvaluationKeys, RnsCkksLevelKeys, RnsGaloisKey,
+        conjugation_exponent, rotation_exponent_left, rotation_exponent_right, BoundedRnsGaloisKey,
+        CkksChainState, RnsCkksEvaluationKeys, RnsCkksLevelKeys,
     };
     use crate::grafting::{RnsGadgetLayout, RnsMultiplicationKey, RnsRlweCiphertext};
     use crate::ring::{Modulus, ModulusBasis, ModulusChain, Polynomial};
@@ -282,6 +359,9 @@ mod tests {
         secret: &[i8],
         seed: u64,
     ) -> RnsCkksLevelKeys {
+        use crate::grafting::{BoundedGadgetLayout, BoundedRnsKeygenConfig};
+        use crate::rlwe::ErrorDistribution;
+
         let basis = chain.level(level).clone();
 
         let mut keys = RnsCkksLevelKeys::new(level, basis.clone());
@@ -314,17 +394,21 @@ mod tests {
              */
             let mut rng = ChaCha20Rng::seed_from_u64(seed ^ 0x2000 ^ index as u64);
 
-            let key = RnsGaloisKey::generate_with_rng(
-                secret.len(),
-                2,
-                0,
+            let plan = RnsNttPlan::new(basis.moduli().to_vec(), secret.len());
+
+            let key = BoundedRnsGaloisKey::generate_with_distribution_ntt_rng(
+                BoundedRnsKeygenConfig {
+                    plaintext_modulus: 2,
+                    layout: BoundedGadgetLayout::new(basis.clone(), 8),
+                    plan: &plan,
+                },
                 secret,
                 exponent,
-                RnsGadgetLayout::new(basis.clone(), block_sizes(basis.len())),
+                ErrorDistribution::DiscreteGaussian { sigma: 3.19 },
                 &mut rng,
             );
 
-            keys.insert_galois_key(key);
+            keys.insert_bounded_galois_key(key);
         }
 
         keys
