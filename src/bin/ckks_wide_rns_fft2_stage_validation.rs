@@ -1,15 +1,16 @@
 use ccmm_rs::application_support::ckks::encode_rns;
 use ccmm_rs::ckks::{
-    research_profile_8192, rotation_exponent_left, rotation_exponent_right, CkksCanonicalEmbedding,
-    CkksChainState, RnsCkksCiphertext, RnsCkksEvaluationKeys, RnsCkksEvaluator, RnsCkksLevelKeys,
-    RnsGaloisKey,
+    research_profile_8192, rotation_exponent_left, rotation_exponent_right, BoundedRnsGaloisKey,
+    CkksCanonicalEmbedding, CkksChainState, RnsCkksCiphertext, RnsCkksEvaluationKeys,
+    RnsCkksEvaluator, RnsCkksLevelKeys,
 };
 use ccmm_rs::eblas::fft::{
     execute_packed_fft2_dif_stage_cp, execute_packed_fft2_dif_stage_pp, Fft2Shape, FftDirection,
     PackedFft2Axis, PackedFft2DifStageDiagonals,
 };
 use ccmm_rs::grafting::{
-    decrypt_rns_raw_with_ntt, encrypt_rns_raw_with_distribution_ntt_rng, RnsGadgetLayout,
+    decrypt_rns_raw_with_ntt, encrypt_rns_raw_with_distribution_ntt_rng, BoundedGadgetLayout,
+    BoundedRnsKeygenConfig,
 };
 use ccmm_rs::ring::{
     centered_representative_big, composite_modulus_big, reconstruct_coefficients_big, RnsNttPlan,
@@ -22,10 +23,6 @@ use rand_chacha::ChaCha20Rng;
 
 const SIGMA: f64 = 3.19;
 const TOLERANCE: f64 = 5.0e-3;
-
-fn block_sizes(limb_count: usize) -> Vec<usize> {
-    vec![1; limb_count]
-}
 
 fn decrypt_slots(
     ciphertext: &RnsCkksCiphertext,
@@ -130,17 +127,19 @@ fn main() {
     ] {
         let mut rng = ChaCha20Rng::seed_from_u64(0x5749_4445_4632_5400 ^ tag);
 
-        let key = RnsGaloisKey::generate_with_rng(
-            degree,
-            2,
-            0,
+        let key = BoundedRnsGaloisKey::generate_with_distribution_ntt_rng(
+            BoundedRnsKeygenConfig {
+                plaintext_modulus: 2,
+                layout: BoundedGadgetLayout::new(basis.clone(), 1),
+                plan: &plan,
+            },
             &secret,
             exponent,
-            RnsGadgetLayout::new(basis.clone(), block_sizes(basis.len())),
+            ErrorDistribution::DiscreteGaussian { sigma: SIGMA },
             &mut rng,
         );
 
-        level_keys.insert_galois_key(key);
+        level_keys.insert_bounded_galois_key(key);
     }
 
     let mut evaluation_keys = RnsCkksEvaluationKeys::new();
