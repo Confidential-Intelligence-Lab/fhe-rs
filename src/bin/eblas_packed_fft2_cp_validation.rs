@@ -1,10 +1,11 @@
 use ccmm_rs::ckks::{
-    rotation_exponent_left, rotation_exponent_right, CkksCanonicalEmbedding, CkksChainState,
-    RnsCkksCiphertext, RnsCkksEvaluationKeys, RnsCkksEvaluator, RnsCkksLevelKeys, RnsGaloisKey,
+    rotation_exponent_left, rotation_exponent_right, BoundedRnsGaloisKey, CkksCanonicalEmbedding,
+    CkksChainState, RnsCkksCiphertext, RnsCkksEvaluationKeys, RnsCkksEvaluator, RnsCkksLevelKeys,
 };
 use ccmm_rs::eblas::fft::{execute_packed_fft2_dif_cp, fft2_pp, Fft2Shape, FftDirection};
 use ccmm_rs::grafting::{
-    decrypt_rns_raw_with_ntt, encrypt_rns_raw_with_distribution_ntt_rng, RnsGadgetLayout,
+    decrypt_rns_raw_with_ntt, encrypt_rns_raw_with_distribution_ntt_rng, BoundedGadgetLayout,
+    BoundedRnsKeygenConfig,
 };
 use ccmm_rs::ring::{Modulus, ModulusBasis, ModulusChain, Polynomial, RnsNttPlan, RnsPolynomial};
 use ccmm_rs::rlwe::ErrorDistribution;
@@ -23,10 +24,6 @@ fn validation_chain() -> ModulusChain {
     ModulusChain::from_top_basis(ModulusBasis::new(
         VALIDATION_MODULI.into_iter().map(Modulus::new).collect(),
     ))
-}
-
-fn block_sizes(limb_count: usize) -> Vec<usize> {
-    vec![1; limb_count]
 }
 
 fn encode_slots_rns(
@@ -207,17 +204,21 @@ fn main() {
             let mut rng =
                 ChaCha20Rng::seed_from_u64(0x4654_5432_4350_2001 ^ ((level as u64) << 8) ^ tag);
 
-            let key = RnsGaloisKey::generate_with_rng(
-                degree,
-                2,
-                0,
+            let level_plan = RnsNttPlan::new(level_basis.moduli().to_vec(), degree);
+
+            let key = BoundedRnsGaloisKey::generate_with_distribution_ntt_rng(
+                BoundedRnsKeygenConfig {
+                    plaintext_modulus: 2,
+                    layout: BoundedGadgetLayout::new(level_basis.clone(), 1),
+                    plan: &level_plan,
+                },
                 &secret,
                 exponent,
-                RnsGadgetLayout::new(level_basis.clone(), block_sizes(level_basis.len())),
+                ErrorDistribution::DiscreteGaussian { sigma: SIGMA },
                 &mut rng,
             );
 
-            level_keys.insert_galois_key(key);
+            level_keys.insert_bounded_galois_key(key);
         }
 
         evaluation_keys.insert_level(level_keys);
