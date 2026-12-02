@@ -91,7 +91,12 @@ impl BoundedGadgetLayout {
                     residue += &base;
                 }
 
-                let digit_big = if residue >= half_base {
+                // In radix 2, the half-radix digit is ambiguous.
+                // Choose its sign to reduce the magnitude of the
+                // remaining coefficient and guarantee termination.
+                let negative_tie = self.base_log != 1 || value.sign() == Sign::Minus;
+
+                let digit_big = if residue > half_base || (residue == half_base && negative_tie) {
                     residue - &base
                 } else {
                     residue
@@ -142,7 +147,9 @@ impl BoundedGadgetLayout {
                     .to_i128()
                     .expect("masked balanced digit must fit i128");
 
-                let digit = if residue >= half {
+                let negative_tie = self.base_log != 1 || value.sign() == Sign::Minus;
+
+                let digit = if residue > half || (residue == half && negative_tie) {
                     residue - base
                 } else {
                     residue
@@ -1150,5 +1157,77 @@ mod n4_rot_12c_tests {
         }
 
         println!("N4_ROT_12C_STATUS=PASS");
+    }
+}
+
+#[cfg(test)]
+mod binary_balanced_regression {
+    use super::*;
+    use crate::ring::Modulus;
+
+    #[test]
+    fn radix_two_signed_digits_reconstruct_exactly() {
+        let basis = ModulusBasis::new(vec![Modulus::new(12_289), Modulus::new(40_961)]);
+
+        let q = composite_modulus_big(&basis);
+        let q_u128 = q.to_u128().unwrap();
+
+        let values = vec![
+            0_u128,
+            1,
+            2,
+            3,
+            7,
+            15,
+            127,
+            255,
+            q_u128 / 2,
+            q_u128 / 2 + 1,
+            q_u128 - 255,
+            q_u128 - 127,
+            q_u128 - 15,
+            q_u128 - 7,
+            q_u128 - 3,
+            q_u128 - 2,
+            q_u128 - 1,
+        ];
+
+        let polynomial = RnsPolynomial::from_coefficients(basis.moduli().to_vec(), &values);
+
+        let canonical = reconstruct_coefficients_big(&polynomial);
+
+        for base_log in [1_u32, 2, 3, 8] {
+            let layout = BoundedGadgetLayout::new(basis.clone(), base_log);
+
+            let standard = layout.decompose_canonical(&canonical);
+            let bitwise = layout.decompose_canonical_bitwise(&canonical);
+
+            for (index, coefficient) in canonical.iter().enumerate() {
+                let expected = centered_representative_big(coefficient, &q);
+
+                let mut reconstructed = BigInt::zero();
+                let mut factor = BigInt::from(1);
+                let radix = BigInt::from(layout.base());
+
+                for digit_index in 0..layout.digit_count() {
+                    let a = standard.digit(digit_index)[index];
+                    let b = bitwise.digit(digit_index)[index];
+
+                    assert_eq!(a, b, "decomposition variants disagree");
+
+                    assert!(a.unsigned_abs() <= layout.maximum_digit_magnitude());
+
+                    reconstructed += BigInt::from(a) * &factor;
+                    factor *= &radix;
+                }
+
+                assert_eq!(
+                    reconstructed, expected,
+                    "base_log={base_log}, coefficient={index}"
+                );
+            }
+        }
+
+        println!("BINARY_BALANCED_RECONSTRUCTION_STATUS=PASS");
     }
 }
