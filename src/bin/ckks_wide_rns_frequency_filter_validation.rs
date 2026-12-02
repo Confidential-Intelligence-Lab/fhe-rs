@@ -1,13 +1,13 @@
 use ccmm_rs::application_support::ckks::encode_rns;
 use ccmm_rs::ckks::{
-    research_profile_16384, rotation_exponent_left, rotation_exponent_right,
+    research_profile_16384, rotation_exponent_left, rotation_exponent_right, BoundedRnsGaloisKey,
     CkksCanonicalEmbedding, CkksChainState, RnsCkksCiphertext, RnsCkksEvaluationKeys,
-    RnsCkksEvaluator, RnsCkksLevelKeys, RnsGaloisKey,
+    RnsCkksEvaluator, RnsCkksLevelKeys,
 };
 use ccmm_rs::eblas::fft::{execute_packed_fft2_dif_cp, fft2_pp, Fft2Shape, FftDirection};
 use ccmm_rs::grafting::{
-    decrypt_rns_raw_with_ntt, encrypt_rns_raw_with_distribution_ntt_rng, RnsGadgetLayout,
-    RnsKeygenConfig,
+    decrypt_rns_raw_with_ntt, encrypt_rns_raw_with_distribution_ntt_rng, BoundedGadgetLayout,
+    BoundedRnsKeygenConfig,
 };
 use ccmm_rs::ring::{
     centered_representative_big, composite_modulus_big, reconstruct_coefficients_big, RnsNttPlan,
@@ -35,10 +35,6 @@ fn phase_done(index: usize, name: &str, start: Instant) -> u128 {
     let elapsed_ms = start.elapsed().as_millis();
     println!("[{index}/11] {name} ... DONE elapsed_ms={elapsed_ms}");
     elapsed_ms
-}
-
-fn block_sizes(limb_count: usize) -> Vec<usize> {
-    vec![1; limb_count]
 }
 
 fn bit_reverse(index: usize, length: usize) -> usize {
@@ -152,7 +148,7 @@ fn main() {
     println!("FFT_INITIAL_SCALE={scale:.12e}");
     println!("FFT_SIGMA={SIGMA:.6}");
     println!("FFT_PLAINTEXT_MODULUS=2");
-    println!("FFT_GADGET_BLOCK_POLICY=singleton");
+    println!("FFT_GADGET_DECOMPOSITION=binary-balanced");
     println!("FFT_DIRECTION=forward");
     println!(
         "FFT_EXPECTED_LEVELS_CONSUMED={}",
@@ -257,8 +253,7 @@ fn main() {
         let keygen_start = phase_start(phase_index, &phase_name);
 
         let level_basis = chain.level(level).clone();
-        let level_layout =
-            RnsGadgetLayout::new(level_basis.clone(), block_sizes(level_basis.len()));
+        let level_layout = BoundedGadgetLayout::new(level_basis.clone(), 1);
         let level_plan = RnsNttPlan::new(level_basis.moduli().to_vec(), degree);
 
         println!(
@@ -289,16 +284,15 @@ fn main() {
             let mut rng =
                 ChaCha20Rng::seed_from_u64(0x4652_4551_4649_4d00 ^ ((level as u64) << 8) ^ tag);
 
-            let key = RnsGaloisKey::generate_with_ntt_rng(
-                RnsKeygenConfig {
-                    degree,
+            let key = BoundedRnsGaloisKey::generate_with_distribution_ntt_rng(
+                BoundedRnsKeygenConfig {
                     plaintext_modulus: 2,
-                    noise_bound: 0,
                     layout: level_layout.clone(),
                     plan: &level_plan,
                 },
                 &secret,
                 exponent,
+                ErrorDistribution::DiscreteGaussian { sigma: SIGMA },
                 &mut rng,
             );
 
@@ -307,7 +301,7 @@ fn main() {
                 individual_start.elapsed().as_millis()
             );
 
-            level_keys.insert_galois_key(key);
+            level_keys.insert_bounded_galois_key(key);
         }
 
         evaluation_keys.insert_level(level_keys);
