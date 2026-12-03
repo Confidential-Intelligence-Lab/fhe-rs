@@ -5,9 +5,10 @@
 
 use rand::{CryptoRng, RngCore};
 
+use crate::grafting::key_parts::validate_parts;
 use crate::grafting::{
-    encrypt_rns_raw_prepared_with_cached_secret_ntt_rng, BoundedGadgetLayout,
-    PreparedCanonicalGaloisSource, RnsRlweCiphertext,
+    encrypt_rns_raw_prepared_with_cached_secret_ntt_rng, BoundedGadgetLayout, EvaluationKeyParts,
+    EvaluationKeyPartsError, PreparedCanonicalGaloisSource, RnsRlweCiphertext,
 };
 use crate::ring::{
     auxiliary_mod_down_rns_candidate, ModulusBasis, NttPolynomial, Polynomial, RnsNttPlan,
@@ -268,6 +269,81 @@ impl PreparedHybridRnsGaloisKey {
 
     pub fn auxiliary_basis(&self) -> &ModulusBasis {
         &self.auxiliary_basis
+    }
+
+    pub fn layout(&self) -> &BoundedGadgetLayout {
+        &self.layout
+    }
+
+    /// Exports NTT-domain residues over the QP basis accepted by
+    /// [`Self::try_from_parts`].
+    ///
+    /// Exporting is safe only for keys generated with nonzero noise. A key
+    /// generated with `ErrorDistribution::BoundedUniform { bound: 0 }`
+    /// reveals the secret.
+    pub fn to_parts(&self) -> EvaluationKeyParts {
+        self.entries
+            .iter()
+            .map(|digit| {
+                digit
+                    .iter()
+                    .map(|(b, a)| (b.values().to_vec(), a.values().to_vec()))
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Rebuilds a key from untrusted residues exported by [`Self::to_parts`].
+    ///
+    /// `layout`, `auxiliary_basis`, and `qp_plan` must come from the
+    /// receiver's own parameters; `exponent` and `parts` are untrusted.
+    /// See [`crate::grafting::key_parts`] for the validation guarantees.
+    pub fn try_from_parts(
+        layout: BoundedGadgetLayout,
+        auxiliary_basis: ModulusBasis,
+        exponent: usize,
+        qp_plan: &RnsNttPlan,
+        parts: EvaluationKeyParts,
+    ) -> Result<Self, EvaluationKeyPartsError> {
+        let mut moduli = layout.full_basis().moduli().to_vec();
+        moduli.extend_from_slice(auxiliary_basis.moduli());
+
+        if qp_plan.moduli() != moduli.as_slice() {
+            return Err(EvaluationKeyPartsError::PlanMismatch);
+        }
+
+        let degree = qp_plan.degree();
+
+        if exponent % 2 == 0 || exponent >= 2 * degree {
+            return Err(EvaluationKeyPartsError::InvalidExponent { exponent });
+        }
+
+        validate_parts(&parts, layout.digit_count(), &moduli, degree)?;
+
+        let entries = parts
+            .into_iter()
+            .map(|limbs| {
+                limbs
+                    .into_iter()
+                    .enumerate()
+                    .map(|(limb, (b, a))| {
+                        let plan = qp_plan.plan(limb);
+                        (
+                            NttPolynomial::from_canonical_values(plan, b),
+                            NttPolynomial::from_canonical_values(plan, a),
+                        )
+                    })
+                    .collect()
+            })
+            .collect();
+
+        Ok(Self {
+            exponent,
+            layout,
+            auxiliary_basis,
+            degree,
+            entries,
+        })
     }
 }
 

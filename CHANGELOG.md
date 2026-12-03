@@ -9,6 +9,15 @@
 - Extended the depth-aware RNS-CKKS prime pool for 26 transform stages and guard limbs.
 - Added row-cache equivalence and context-rejection regression coverage.
 - Distinguished integrated stage-13 evidence from earlier complete 26-stage runs.
+
+### Evaluation-key export and validated reconstruction
+
+- Added `to_parts` / `try_from_parts` for `PreparedHybridRnsGaloisKey` and
+  `BoundedRnsMultiplicationKey`, so a remote evaluator can receive keys.
+- Reconstruction takes layout, bases, and NTT plans from the receiver and
+  rejects malformed untrusted residues with `EvaluationKeyPartsError`
+  instead of panicking.
+- Added round-trip and rejection regression coverage for both key types.
 ### Added
 
 - eBLAS PP/CP/PC/CC model and Level 1/2/3 operations;
